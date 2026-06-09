@@ -1,272 +1,363 @@
 import heapq
-import tkinter as tk
+import tkinter
 
 
-ROWS = 20
-COLS = 30
-CELL_SIZE = 30
-
-START = (0, 0)
-GOAL = (ROWS - 1, COLS - 1)
-
-TERRAINS = {
-    "free": {"label": "Volne (0)", "cost": 0, "color": "#f2f2f2", "passable": True},
-    "forest": {"label": "Les (5)", "cost": 5, "color": "#66bb6a", "passable": True},
-    "water": {"label": "Voda (10)", "cost": 10, "color": "#42a5f5", "passable": True},
-    "fire": {"label": "Ohen (20)", "cost": 20, "color": "#ef5350", "passable": True},
-    "wall": {"label": "Stena (neprejazdna)", "cost": 999, "color": "#424242", "passable": False},
-}
+class Teren:
+    def __init__(self, nazov, cena, farba, prejazdny):
+        self.nazov = nazov
+        self.cena = cena
+        self.farba = farba
+        self.prejazdny = prejazdny
 
 
-class PathfindingApp:
-    def __init__(self, root: tk.Tk):
-        self.root = root
-        self.root.title("Najlacnejsia cesta A -> B (Dijkstra)")
+class Hra:
+    def __init__(self):
+        self.riadky = 20
+        self.stlpce = 30
+        self.velkost = 30
 
-        self.grid_data = [["free" for _ in range(COLS)] for _ in range(ROWS)]
-        self.selected_terrain = tk.StringVar(value="forest")
-        self.status_text = tk.StringVar(value="Nastav teren a klikni na Start.")
+        self.start = [0, 0]
+        self.ciel = [self.riadky - 1, self.stlpce - 1]
 
-        self.path_cells = set()
-        self.path_costs = {}
-        self.animating = False
+        self.volne = Teren("Volne", 0, "#f2f2f2", True)
+        self.les = Teren("Les", 5, "#66bb6a", True)
+        self.voda = Teren("Voda", 10, "#42a5f5", True)
+        self.ohen = Teren("Ohen", 20, "#ef5350", True)
+        self.stena = Teren("Stena", 999, "#424242", False)
 
-        self._build_ui()
-        self._draw_grid()
+        self.tereny = {
+            "volne": self.volne,
+            "les": self.les,
+            "voda": self.voda,
+            "ohen": self.ohen,
+            "stena": self.stena,
+        }
 
-    def _build_ui(self):
-        control_frame = tk.Frame(self.root, padx=8, pady=8)
-        control_frame.pack(fill="x")
+        self.animacia = False
+        self.mapa = self.prazdna_mapa()
+        self.cesta = []
+        self.cisla_cesty = self.prazdne_cisla()
+        self.cesta_animacie = []
+        self.miesto_animacie = 0
+        self.celkova_cena = 0
 
-        tk.Label(control_frame, text="Vyber teren:").pack(side="left")
+        self.okno = tkinter.Tk()
+        self.okno.title("Najrychlejsia cesta A -> B")
 
-        for key in ["forest", "water", "fire", "wall", "free"]:
-            terrain = TERRAINS[key]
-            tk.Radiobutton(
-                control_frame,
-                text=terrain["label"],
-                variable=self.selected_terrain,
-                value=key,
-            ).pack(side="left", padx=2)
+        self.vybraty_teren = tkinter.StringVar()
+        self.vybraty_teren.set("les")
 
-        tk.Button(control_frame, text="Start", command=self.start_pathfinding).pack(
-            side="left", padx=8
-        )
-        tk.Button(control_frame, text="Vymaz mapu", command=self.clear_map).pack(
-            side="left"
-        )
+        self.info = tkinter.StringVar()
+        self.info.set("Nastav teren a klikni na Start.")
 
-        tk.Label(self.root, textvariable=self.status_text, anchor="w", padx=8).pack(fill="x")
+        self.stvorce = []
+        self.texty = []
 
-        self.canvas = tk.Canvas(
-            self.root,
-            width=COLS * CELL_SIZE,
-            height=ROWS * CELL_SIZE,
+        self.vytvor_okno()
+        self.nakresli_mriezku()
+
+    def prazdna_mapa(self):
+        nova_mapa = []
+        for i in range(self.riadky):
+            riadok = []
+            for j in range(self.stlpce):
+                riadok.append(self.volne)
+            nova_mapa.append(riadok)
+        return nova_mapa
+
+    def prazdne_cisla(self):
+        pole = []
+        for i in range(self.riadky):
+            riadok = []
+            for j in range(self.stlpce):
+                riadok.append("")
+            pole.append(riadok)
+        return pole
+
+    def prazdne_pole(self, hodnota):
+        pole = []
+        for i in range(self.riadky):
+            riadok = []
+            for j in range(self.stlpce):
+                riadok.append(hodnota)
+            pole.append(riadok)
+        return pole
+
+    def vytvor_okno(self):
+        panel = tkinter.Frame(self.okno, padx=8, pady=8)
+        panel.pack(fill="x")
+
+        tkinter.Label(panel, text="Vyber teren:").pack(side="left")
+        tkinter.Radiobutton(panel, text="Les (5)", variable=self.vybraty_teren, value="les").pack(side="left")
+        tkinter.Radiobutton(panel, text="Voda (10)", variable=self.vybraty_teren, value="voda").pack(side="left")
+        tkinter.Radiobutton(panel, text="Ohen (20)", variable=self.vybraty_teren, value="ohen").pack(side="left")
+        tkinter.Radiobutton(panel, text="Stena (999)", variable=self.vybraty_teren, value="stena").pack(side="left")
+        tkinter.Radiobutton(panel, text="Volne (0)", variable=self.vybraty_teren, value="volne").pack(side="left")
+
+        tkinter.Button(panel, text="Start", command=self.start_hladanie).pack(side="left", padx=8)
+        tkinter.Button(panel, text="Vymaz mapu", command=self.vymaz_mapu).pack(side="left")
+
+        tkinter.Label(self.okno, textvariable=self.info, anchor="w", padx=8).pack(fill="x")
+        tkinter.Label(
+            self.okno,
+            text="Lave tlacidlo nastavi teren, prave tlacidlo vymaze policko.",
+            anchor="w",
+            padx=8,
+        ).pack(fill="x")
+
+        self.canvas = tkinter.Canvas(
+            self.okno,
+            width=self.stlpce * self.velkost,
+            height=self.riadky * self.velkost,
             bg="white",
             highlightthickness=0,
         )
         self.canvas.pack(padx=8, pady=8)
-        self.canvas.bind("<Button-1>", self.on_left_click)
-        self.canvas.bind("<Button-3>", self.on_right_click)
+        self.canvas.bind("<Button-1>", self.lavy_klik)
+        self.canvas.bind("<Button-3>", self.pravy_klik)
 
-        self.rectangles = [[None for _ in range(COLS)] for _ in range(ROWS)]
-        self.texts = [[None for _ in range(COLS)] for _ in range(ROWS)]
+        self.okno.resizable(False, False)
 
-    def _draw_grid(self):
-        for r in range(ROWS):
-            for c in range(COLS):
-                x1 = c * CELL_SIZE
-                y1 = r * CELL_SIZE
-                x2 = x1 + CELL_SIZE
-                y2 = y1 + CELL_SIZE
-                rect_id = self.canvas.create_rectangle(
-                    x1, y1, x2, y2, fill="white", outline="#cccccc"
-                )
-                text_id = self.canvas.create_text(
-                    x1 + CELL_SIZE / 2, y1 + CELL_SIZE / 2, text="", font=("Arial", 9, "bold")
-                )
-                self.rectangles[r][c] = rect_id
-                self.texts[r][c] = text_id
+    def farba(self, teren):
+        return teren.farba
 
-        for r in range(ROWS):
-            for c in range(COLS):
-                self.redraw_cell(r, c)
+    def je_vnutri(self, r, s):
+        if 0 <= r < self.riadky and 0 <= s < self.stlpce:
+            return True
+        return False
 
-    def redraw_cell(self, row: int, col: int):
-        pos = (row, col)
-        if pos == START:
-            fill = "#2e7d32"
-            text = "A"
-            text_color = "white"
-        elif pos == GOAL:
-            fill = "#c62828"
-            text = "B"
-            text_color = "white"
+    def susedia(self, r, s):
+        smery = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        vysledok = []
+
+        for smer in smery:
+            novy_r = r + smer[0]
+            novy_s = s + smer[1]
+
+            if self.je_vnutri(novy_r, novy_s):
+                vysledok.append([novy_r, novy_s])
+
+        return vysledok
+
+    def je_lepsia_cesta(self, ceny, kroky, r, s, nova_cena, nove_kroky):
+        if ceny[r][s] is None:
+            return True
+        if nova_cena < ceny[r][s]:
+            return True
+        if nova_cena == ceny[r][s] and nove_kroky < kroky[r][s]:
+            return True
+        return False
+
+    def poskladaj_cestu(self, predtym):
+        vysledok = []
+        bod = [self.ciel[0], self.ciel[1]]
+
+        while bod is not None:
+            vysledok.append(bod)
+            if bod == self.start:
+                break
+            bod = predtym[bod[0]][bod[1]]
+
+        vysledok.reverse()
+        return vysledok
+
+    def vykresli_policko(self, r, s):
+        pozicia = [r, s]
+
+        if pozicia == self.start:
+            f = "#2e7d32"
+            napis = "A"
+            farba_textu = "white"
+        elif pozicia == self.ciel:
+            f = "#c62828"
+            napis = "B"
+            farba_textu = "white"
         else:
-            terrain_key = self.grid_data[row][col]
-            fill = TERRAINS[terrain_key]["color"]
-            text = ""
-            text_color = "black"
+            f = self.farba(self.mapa[r][s])
+            napis = ""
+            farba_textu = "black"
 
-            if pos in self.path_cells:
-                fill = "#ffd54f"
-                cell_cost = self.path_costs.get(pos)
-                if cell_cost is not None:
-                    text = str(cell_cost)
+            if pozicia in self.cesta:
+                f = "#ffd54f"
+                napis = str(self.cisla_cesty[r][s])
 
-        self.canvas.itemconfig(self.rectangles[row][col], fill=fill)
-        self.canvas.itemconfig(self.texts[row][col], text=text, fill=text_color)
+        self.canvas.itemconfig(self.stvorce[r][s], fill=f)
+        self.canvas.itemconfig(self.texty[r][s], text=napis, fill=farba_textu)
 
-    def on_left_click(self, event):
-        if self.animating:
-            return
-        row, col = event.y // CELL_SIZE, event.x // CELL_SIZE
-        if not self._inside(row, col):
-            return
-        if (row, col) in (START, GOAL):
-            return
-        self.grid_data[row][col] = self.selected_terrain.get()
-        self.clear_path_visualization()
-        self.redraw_cell(row, col)
-
-    def on_right_click(self, event):
-        if self.animating:
-            return
-        row, col = event.y // CELL_SIZE, event.x // CELL_SIZE
-        if not self._inside(row, col):
-            return
-        if (row, col) in (START, GOAL):
-            return
-        self.grid_data[row][col] = "free"
-        self.clear_path_visualization()
-        self.redraw_cell(row, col)
-
-    def clear_map(self):
-        if self.animating:
-            return
-        self.grid_data = [["free" for _ in range(COLS)] for _ in range(ROWS)]
-        self.clear_path_visualization()
-        for r in range(ROWS):
-            for c in range(COLS):
-                self.redraw_cell(r, c)
-        self.status_text.set("Mapa bola vymazana. Nastav teren a klikni na Start.")
-
-    def clear_path_visualization(self):
-        self.path_cells.clear()
-        self.path_costs.clear()
-        for r in range(ROWS):
-            for c in range(COLS):
-                if (r, c) not in (START, GOAL):
-                    self.redraw_cell(r, c)
-
-    def start_pathfinding(self):
-        if self.animating:
-            return
-
-        self.clear_path_visualization()
-        path, total_cost = self.find_best_path_dijkstra()
-        if not path:
-            self.status_text.set("Cesta neexistuje. Skus upravit prekazky.")
-            return
-
-        self.status_text.set(f"Najdena cesta. Celkova cena: {total_cost}. Vizualizujem trasu...")
-        self.animate_path(path)
-
-    def find_best_path_dijkstra(self):
-        inf = float("inf")
-        distances = [[inf for _ in range(COLS)] for _ in range(ROWS)]
-        previous = {}
-
-        start_r, start_c = START
-        goal_r, goal_c = GOAL
-        distances[start_r][start_c] = 0
-
-        pq = [(0, start_r, start_c)]
-        visited = set()
-
-        while pq:
-            current_cost, row, col = heapq.heappop(pq)
-            if (row, col) in visited:
-                continue
-            visited.add((row, col))
-
-            if (row, col) == (goal_r, goal_c):
-                break
-
-            for nr, nc in self.neighbors(row, col):
-                if (nr, nc) in visited:
-                    continue
-                terrain = self.grid_data[nr][nc]
-                if not TERRAINS[terrain]["passable"]:
-                    continue
-
-                next_cost = current_cost + TERRAINS[terrain]["cost"]
-                if next_cost < distances[nr][nc]:
-                    distances[nr][nc] = next_cost
-                    previous[(nr, nc)] = (row, col)
-                    heapq.heappush(pq, (next_cost, nr, nc))
-
-        if distances[goal_r][goal_c] == inf:
-            return None, None
-
-        path = []
-        node = (goal_r, goal_c)
-        while node in previous or node == START:
-            path.append(node)
-            if node == START:
-                break
-            node = previous[node]
-        path.reverse()
-        return path, distances[goal_r][goal_c]
-
-    def animate_path(self, path):
-        self.animating = True
-
-        cumulative_cost = 0
-        cumulative_by_cell = {}
-        for idx, (r, c) in enumerate(path):
-            if idx == 0:
-                cumulative_by_cell[(r, c)] = 0
-                continue
-            terrain = self.grid_data[r][c]
-            cumulative_cost += TERRAINS[terrain]["cost"]
-            cumulative_by_cell[(r, c)] = cumulative_cost
-
-        path_without_ends = [pos for pos in path if pos not in (START, GOAL)]
-
-        def step(index: int):
-            if index >= len(path_without_ends):
-                self.animating = False
-                self.status_text.set(
-                    f"Hotovo. Najlacnejsia trasa ma cenu {cumulative_cost}."
+    def nakresli_mriezku(self):
+        for r in range(self.riadky):
+            riadok_stvorce = []
+            riadok_texty = []
+            for s in range(self.stlpce):
+                x = s * self.velkost
+                y = r * self.velkost
+                stvorec = self.canvas.create_rectangle(
+                    x, y, x + self.velkost, y + self.velkost, fill="white", outline="#cccccc"
                 )
-                return
+                text = self.canvas.create_text(
+                    x + self.velkost / 2,
+                    y + self.velkost / 2,
+                    text="",
+                    font=("Arial", 9, "bold"),
+                )
+                riadok_stvorce.append(stvorec)
+                riadok_texty.append(text)
+            self.stvorce.append(riadok_stvorce)
+            self.texty.append(riadok_texty)
 
-            pos = path_without_ends[index]
-            self.path_cells.add(pos)
-            self.path_costs[pos] = cumulative_by_cell[pos]
-            self.redraw_cell(*pos)
-            self.root.after(70, lambda: step(index + 1))
+        for r in range(self.riadky):
+            for s in range(self.stlpce):
+                self.vykresli_policko(r, s)
 
-        step(0)
+    def vymaz_cestu(self):
+        self.cesta = []
+        self.cisla_cesty = self.prazdne_cisla()
+        for r in range(self.riadky):
+            for s in range(self.stlpce):
+                self.vykresli_policko(r, s)
 
-    def neighbors(self, row: int, col: int):
-        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nr, nc = row + dr, col + dc
-            if self._inside(nr, nc):
-                yield nr, nc
+    def lavy_klik(self, event):
+        if self.animacia:
+            return
 
-    @staticmethod
-    def _inside(row: int, col: int):
-        return 0 <= row < ROWS and 0 <= col < COLS
+        r = event.y // self.velkost
+        s = event.x // self.velkost
+
+        if not self.je_vnutri(r, s):
+            return
+        if [r, s] == self.start or [r, s] == self.ciel:
+            return
+
+        self.mapa[r][s] = self.tereny[self.vybraty_teren.get()]
+        self.vymaz_cestu()
+        self.vykresli_policko(r, s)
+
+    def pravy_klik(self, event):
+        if self.animacia:
+            return
+
+        r = event.y // self.velkost
+        s = event.x // self.velkost
+
+        if not self.je_vnutri(r, s):
+            return
+        if [r, s] == self.start or [r, s] == self.ciel:
+            return
+
+        self.mapa[r][s] = self.volne
+        self.vymaz_cestu()
+        self.vykresli_policko(r, s)
+
+    def vymaz_mapu(self):
+        if self.animacia:
+            return
+
+        self.mapa = self.prazdna_mapa()
+        self.vymaz_cestu()
+        self.info.set("Mapa bola vymazana. Nastav teren a klikni na Start.")
+
+    def najdi_cestu(self):
+        ceny = self.prazdne_pole(None)
+        kroky = self.prazdne_pole(None)
+        hotovo = self.prazdne_pole(False)
+        predtym = self.prazdne_pole(None)
+
+        ceny[self.start[0]][self.start[1]] = 0
+        kroky[self.start[0]][self.start[1]] = 0
+
+        halda = []
+        heapq.heappush(halda, (0, 0, self.start[0], self.start[1]))
+
+        # Dijkstrov algoritmus cez heapq.
+        while len(halda) > 0:
+            cena_teraz, kroky_teraz, r, s = heapq.heappop(halda)
+
+            if hotovo[r][s]:
+                continue
+
+            hotovo[r][s] = True
+
+            if [r, s] == self.ciel:
+                break
+
+            for novy_r, novy_s in self.susedia(r, s):
+                teren = self.mapa[novy_r][novy_s]
+
+                if not teren.prejazdny or hotovo[novy_r][novy_s]:
+                    continue
+
+                nova_cena = cena_teraz + teren.cena
+                nove_kroky = kroky_teraz + 1
+
+                if self.je_lepsia_cesta(ceny, kroky, novy_r, novy_s, nova_cena, nove_kroky):
+                    ceny[novy_r][novy_s] = nova_cena
+                    kroky[novy_r][novy_s] = nove_kroky
+                    predtym[novy_r][novy_s] = [r, s]
+                    heapq.heappush(halda, (nova_cena, nove_kroky, novy_r, novy_s))
+
+        if ceny[self.ciel[0]][self.ciel[1]] is None:
+            return [], None
+
+        vysledok = self.poskladaj_cestu(predtym)
+        return vysledok, ceny[self.ciel[0]][self.ciel[1]]
+
+    def priprav_cisla(self, prejdena_cesta):
+        cisla = self.prazdne_cisla()
+        sucet = 0
+
+        for i in range(len(prejdena_cesta)):
+            r = prejdena_cesta[i][0]
+            s = prejdena_cesta[i][1]
+
+            if i > 0:
+                sucet = sucet + self.mapa[r][s].cena
+            cisla[r][s] = sucet
+
+        return cisla, sucet
+
+    def start_hladanie(self):
+        if self.animacia:
+            return
+
+        self.vymaz_cestu()
+        nova_cesta, cena = self.najdi_cestu()
+
+        if len(nova_cesta) == 0:
+            self.info.set("Cesta neexistuje. Skus upravit prekazky.")
+            return
+
+        self.cisla_cesty, self.celkova_cena = self.priprav_cisla(nova_cesta)
+        self.info.set("Najdena cesta. Celkova cena: " + str(cena) + ".")
+        self.spusti_animaciu(nova_cesta)
+
+    def spusti_animaciu(self, nova_cesta):
+        self.animacia = True
+        self.cesta_animacie = []
+        self.miesto_animacie = 0
+
+        for bod in nova_cesta:
+            self.cesta_animacie.append(bod)
+
+        self.animuj()
+
+    def animuj(self):
+        if self.miesto_animacie >= len(self.cesta_animacie):
+            self.animacia = False
+            self.info.set("Hotovo. Najrychlejsia trasa ma cenu " + str(self.celkova_cena) + ".")
+            return
+
+        bod = self.cesta_animacie[self.miesto_animacie]
+
+        if bod != self.start and bod != self.ciel:
+            self.cesta.append(bod)
+            self.vykresli_policko(bod[0], bod[1])
+
+        self.miesto_animacie = self.miesto_animacie + 1
+        self.okno.after(70, self.animuj)
+
+    def spusti(self):
+        self.okno.mainloop()
 
 
-def main():
-    root = tk.Tk()
-    app = PathfindingApp(root)
-    root.resizable(False, False)
-    root.mainloop()
-
-
-if __name__ == "__main__":
-    main()
+hra = Hra()
+hra.spusti()
